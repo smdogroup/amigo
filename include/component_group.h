@@ -234,6 +234,7 @@ class SerialGroupBackend {
           data[i].deriv[0] = 1.0;
 
           ADtype alpha(1.0);
+          gradient.zero();
           compute_gradient<ADtype, DataAD, InputAD, Components...>(
               alpha, data, input, gradient);
 
@@ -692,12 +693,13 @@ class OmpGroupBackend {
             data[i].deriv[0] = 1.0;
 
             ADtype alpha(1.0);
+            gradient.zero();
             compute_gradient<ADtype, DataAD, InputAD, Components...>(
                 alpha, data, input, gradient);
 
             deriv[i] = 0.0;
-            for (int j = 0; j < ncomp; j++) {
-              deriv[i] += gradient[j].deriv[0] * direction[j];
+            for (int k = 0; k < ncomp; k++) {
+              deriv[i] += gradient[k].deriv[0] * direction[k];
             }
 
             // Reset the derivative
