@@ -19,13 +19,13 @@ def potential_plane_stress(soln, data=None, geo=None):
     t = data["t"].value
 
     # Displacement gradients in physical space
-    u_grad = soln["u"].grad
-    v_grad = soln["v"].grad
+    ux, uy = soln["u"].grad
+    vx, vy = soln["v"].grad
 
     # Strain components
-    exx = u_grad[0]
-    eyy = v_grad[1]
-    exy = u_grad[1] + v_grad[0]
+    exx = ux
+    eyy = vy
+    exy = uy + vx
 
     # Material properties (hardcoded or pull from data)
     E = 1.0 * t
@@ -56,6 +56,34 @@ def output_function(soln, data=None, geo=None):
     outputs = {}
     outputs["volume"] = data["t"].value
     outputs["strain_energy"] = potential_plane_stress(soln, data=data, geo=geo)
+    return outputs
+
+
+def field_output(soln, data=None, geo=None):
+    # t = data["t"].value
+
+    # Displacement gradients in physical space
+    ux, uy = soln["u"].grad
+    vx, vy = soln["v"].grad
+
+    # Strain components
+    exx = ux
+    eyy = vy
+    exy = uy + vx
+
+    # Material properties (hardcoded or pull from data)
+    E = 1.0
+    nu = 0.3
+    c = E / (1.0 - nu**2)  # poisson's ratio
+
+    sxx = c * (exx + nu * eyy)
+    syy = c * (eyy + nu * exx)
+    sxy = 0.5 * (1.0 - nu) * c * exy
+
+    vm = am.sqrt(sxx**2 + syy**2 - sxx * syy + 3 * sxy**2)
+
+    outputs = {"vonMises": vm}
+
     return outputs
 
 
@@ -112,6 +140,18 @@ output_map = {
 }
 problem.add_integrated_output(model, output_map=output_map)
 
+field_map = {
+    "shell": {
+        "names": ["vonMises"],
+        "function": field_output,
+    }
+}
+
+target = ["SURFACE1"]
+L2 = FunctionSpace(func_space=Space.L2, degree=0)
+output_space = SolutionSpace({"output": {"vonMises": L2}})
+problem.add_field_output(model, output_space, target, field_map)
+
 if args.build:
     model.build_module()
 
@@ -129,6 +169,8 @@ x = solver.get_solution()
 # Compute the output
 out1 = model.create_output_vector()
 model.compute_output(x, out1)
+
+print(np.min(out1["output.vonMises"]), np.max(out1["output.vonMises"]))
 
 # Compute the derivative
 dfdx, of_map, wrt_map = solver.compute_derivatives(

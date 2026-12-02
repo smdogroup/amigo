@@ -1,3 +1,4 @@
+import numpy as np
 from dataclasses import dataclass
 from enum import Enum, auto
 from .fem_space import Space, FunctionSpace
@@ -267,6 +268,8 @@ class DofLayout:
             return cls.make_h1(space, cell_type)
         elif space.func_space == Space.HDIV:
             return cls.make_hdiv(space, cell_type)
+        elif space.func_space == Space.L2:
+            return cls.make_l2(space, cell_type)
         else:
             raise NotImplementedError
 
@@ -614,6 +617,56 @@ class DofLayout:
                                 )
                             )
                         )
+
+        return cls(
+            ref_cell=ref_cell,
+            space=space,
+            pts=pts,
+            dirs=dirs,
+            vertex_dofs=tuple(vertex_dofs),
+            edge_dofs=tuple(edge_dofs),
+            face_dofs=tuple(face_dofs),
+            cell_dofs=tuple(cell_dofs),
+        )
+
+    @classmethod
+    def make_l2(cls, space: FunctionSpace, cell_type: CellType):
+        ref_cell = REFERENCE_CELLS[cell_type]
+        pts = []
+        dirs = []
+        vertex_dofs = []
+        edge_dofs = []
+        face_dofs = []
+        cell_dofs = []
+
+        if cell_type == CellType.SEGMENT:
+            glpts, _ = np.polynomial.legendre.leggauss(space.degree + 1)
+
+            for i, xi in enumerate(glpts):
+                cell_dofs.append(i)
+                pts.append((xi,))
+
+        elif cell_type == CellType.TRIANGLE:
+            # Gauss-Legendre rule on [-1, 1]
+            glpts, _ = np.polynomial.legendre.leggauss(space.degree + 1)
+
+            # Transform to [0, 1]
+            q = 0.5 * (glpts + 1.0)
+
+            for i, r in enumerate(q):
+                for j, s in enumerate(q):
+                    cell_dofs.append(j + i * len(q))
+                    pts.append((r, (1.0 - r) * s))
+
+        elif cell_type == CellType.QUADRILATERAL:
+            glpts, _ = np.polynomial.legendre.leggauss(space.degree + 1)
+
+            for j, eta in enumerate(glpts):
+                for i, xi in enumerate(glpts):
+                    cell_dofs.append(i + j * (space.degree + 1))
+                    pts.append((xi, eta))
+        else:
+            raise NotImplementedError(f"Not implemented for {cell_type}")
 
         return cls(
             ref_cell=ref_cell,

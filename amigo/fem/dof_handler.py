@@ -26,7 +26,12 @@ class DofHandler:
     numbering separately to u, v, w, etc.
     """
 
-    def __init__(self, mesh: Mesh, solution_space: SolutionSpace):
+    def __init__(
+        self,
+        mesh: Mesh,
+        solution_space: SolutionSpace,
+        domains: list[str] | None = None,
+    ):
         self.mesh = mesh
         self.solution_space = solution_space
 
@@ -44,7 +49,7 @@ class DofHandler:
         self._dof_signs = {}
 
         # Build the DOF numbering.
-        self._build()
+        self._build(domains)
 
     def get_mesh(self):
         return self.mesh
@@ -104,15 +109,15 @@ class DofHandler:
 
         return np.array(all_dof, dtype=np.int64)
 
-    def _build(self):
+    def _build(self, domains: list[str] | None = None):
         """
         Build the DOF numbering independently for each FunctionSpace.
         """
 
         for func_space in self.solution_space.get_spaces():
-            self._build_space(func_space)
+            self._build_space(func_space, domains)
 
-    def _build_space(self, func_space: FunctionSpace):
+    def _build_space(self, func_space: FunctionSpace, domains: list[str] | None = None):
         """
         Build one canonical global numbering for a FunctionSpace.
         """
@@ -132,8 +137,10 @@ class DofHandler:
         for cell_type in self.mesh.get_cell_types():
             elem_layouts[cell_type] = DofLayout.make_layout(func_space, cell_type)
 
+        block_ids = self.mesh.get_block_ids(domains)
+
         # For each cell type in each domain
-        for block_id in range(self.mesh.get_num_blocks()):
+        for block_id in block_ids:
             # Extract the domain name
             nelem = self.mesh.get_num_elements(block_id)
             domain = self.mesh.get_domain_name(block_id)
@@ -370,7 +377,7 @@ class DegreesOfFreedom:
         mesh: Mesh,
         solution_space: SolutionSpace,
         kind: str | list[str] = "input",
-        prefix=None,
+        domains: list[str] | None = None,
     ):
         """
         Allocate the degrees of freedom on the mesh
@@ -382,10 +389,9 @@ class DegreesOfFreedom:
             self.kind = [kind]
         else:
             self.kind = kind
-        self.prefix = prefix
 
         # Create the DOF handler
-        self.dof_handler = DofHandler(mesh, solution_space)
+        self.dof_handler = DofHandler(mesh, solution_space, domains)
 
         return
 
@@ -519,8 +525,9 @@ class DegreesOfFreedom:
                                 f"{elem_name}.{name}",
                                 src_indices=conn,
                             )
+
                 if "output" in self.kind:
-                    if space.func_space == Space.H1:
+                    if space.func_space == Space.H1 or space.func_space == Space.L2:
                         for name in names:
                             for dim in range(conn.shape[1]):
                                 model.link(
@@ -528,6 +535,8 @@ class DegreesOfFreedom:
                                     f"{elem_name}.{name}{dim}",
                                     src_indices=conn[:, dim],
                                 )
+                    else:
+                        raise NotImplementedError
 
         return
 
