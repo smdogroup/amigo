@@ -642,7 +642,13 @@ PYBIND11_MODULE(amigo, mod) {
                double, detail::policy>::create_gradient_jacobian_wrt_data)
       .def("gradient_jacobian_wrt_data",
            &amigo::OptimizationProblem<
-               double, detail::policy>::gradient_jacobian_wrt_data);
+               double, detail::policy>::gradient_jacobian_wrt_data)
+      .def("gradient_jacobian_product_wrt_data",
+           &amigo::OptimizationProblem<
+               double, detail::policy>::gradient_jacobian_product_wrt_data)
+      .def("gradient_jacobian_tproduct_wrt_data",
+           &amigo::OptimizationProblem<
+               double, detail::policy>::gradient_jacobian_tproduct_wrt_data);
 
   py::class_<amigo::AliasTracker<int>>(mod, "AliasTracker")
       .def(py::init<int>(), py::arg("size"))

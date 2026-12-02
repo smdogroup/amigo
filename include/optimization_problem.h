@@ -1159,6 +1159,63 @@ class OptimizationProblem {
   }
 
   /**
+   * @brief Compute the product of the input data direction p with the
+   * Jacobian of the gradient of the Lagrangian wrt the input data
+   *
+   * @param x The design variable vector
+   * @param p The direction in the data space
+   * @param jvp The derivative in the data space
+   */
+  void gradient_jacobian_product_wrt_data(const std::shared_ptr<Vector<T>> x,
+                                          const std::shared_ptr<Vector<T>> p,
+                                          std::shared_ptr<Vector<T>> jvp) {
+    var_dist.begin_forward(x, var_ctx);
+    var_dist.end_forward(x, var_ctx);
+
+    data_dist.begin_forward(p, data_ctx);
+    data_dist.end_forward(p, data_ctx);
+
+    jvp->zero();
+    for (size_t i = 0; i < components.size(); i++) {
+      if (!components[i]->is_continuation()) {
+        components[i]->add_grad_jac_product_wrt_data(*data_vec, *x, *p, *jvp);
+      }
+    }
+
+    var_dist.begin_reverse_add(jvp, var_ctx);
+    var_dist.end_reverse_add(jvp, var_ctx);
+  }
+
+  /**
+   * @brief Compute the transpose product of the input direction p with the
+   * Jacobian of the gradient of the Lagrangian wrt the input data
+   *
+   * @param x The design variable vector
+   * @param p The direction in the design variable space
+   * @param data_jvp The derivative in the data space
+   */
+  void gradient_jacobian_tproduct_wrt_data(
+      const std::shared_ptr<Vector<T>> x, const std::shared_ptr<Vector<T>> p,
+      std::shared_ptr<Vector<T>> data_jvp) {
+    var_dist.begin_forward(x, var_ctx);
+    var_dist.end_forward(x, var_ctx);
+
+    var_dist.begin_forward(p, var_ctx);
+    var_dist.end_forward(p, var_ctx);
+
+    data_jvp->zero();
+    for (size_t i = 0; i < components.size(); i++) {
+      if (!components[i]->is_continuation()) {
+        components[i]->add_grad_jac_tproduct_wrt_data(*data_vec, *x, *p,
+                                                      *data_jvp);
+      }
+    }
+
+    data_dist.begin_reverse_add(data_jvp, data_ctx);
+    data_dist.end_reverse_add(data_jvp, data_ctx);
+  }
+
+  /**
    * @brief Create a CSR matrix for the Jacobian of the gradient of the
    * Lagrangian wrt the data
    */

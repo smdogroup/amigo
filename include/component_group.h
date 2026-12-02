@@ -165,12 +165,92 @@ class SerialGroupBackend {
   void add_grad_jac_product_wrt_data_kernel(
       const IndexLayout<ndata>& data_layout, const IndexLayout<ncomp>& layout,
       const Vector<T>& data_vec, const Vector<T>& vec, const Vector<T>& dir,
-      Vector<T>& res) const {}
+      Vector<T>& res) const {
+    using ADtype = A2D::ADScalar<T, 1>;
+    using DataAD =
+        typename __get_collection_data_type<ADtype, Components...>::type;
+    using InputAD =
+        typename __get_collection_input_type<ADtype, Components...>::type;
+
+    if constexpr (ncomp > 0 && ndata > 0) {
+      int num_elems = layout.get_num_elements();
+      for (int elem = 0; elem < num_elems; elem++) {
+        InputAD input, gradient;
+        layout.get_values(elem, vec, input);
+
+        Data direction;
+        data_layout.get_values(elem, dir, direction);
+
+        DataAD data;
+        data_layout.get_values(elem, data_vec, data);
+
+        // Set the derivative direction
+        for (int i = 0; i < ndata; i++) {
+          data[i].deriv[0] = direction[i];
+        }
+
+        // Compute the derivative
+        ADtype alpha(1.0);
+        compute_gradient<ADtype, DataAD, InputAD, Components...>(
+            alpha, data, input, gradient);
+
+        Input grad;
+        for (int i = 0; i < ncomp; i++) {
+          grad[i] = gradient[i].deriv[0];
+        }
+
+        // Now, add the contributions
+        layout.add_values(elem, grad, res);
+      }
+    }
+  }
 
   void add_grad_jac_tproduct_wrt_data_kernel(
       const IndexLayout<ndata>& data_layout, const IndexLayout<ncomp>& layout,
       const Vector<T>& data_vec, const Vector<T>& vec, const Vector<T>& dir,
-      Vector<T>& res) const {}
+      Vector<T>& res) const {
+    using ADtype = A2D::ADScalar<T, 1>;
+    using DataAD =
+        typename __get_collection_data_type<ADtype, Components...>::type;
+    using InputAD =
+        typename __get_collection_input_type<ADtype, Components...>::type;
+
+    if constexpr (ncomp > 0 && ndata > 0) {
+      int num_elems = layout.get_num_elements();
+      for (int elem = 0; elem < num_elems; elem++) {
+        InputAD input, gradient;
+        layout.get_values(elem, vec, input);
+
+        Input direction;
+        layout.get_values(elem, dir, direction);
+
+        DataAD data;
+        data_layout.get_values(elem, data_vec, data);
+
+        // Compute the derivative
+        Data deriv;
+        for (int i = 0; i < ndata; i++) {
+          // Set the derivative direction
+          data[i].deriv[0] = 1.0;
+
+          ADtype alpha(1.0);
+          compute_gradient<ADtype, DataAD, InputAD, Components...>(
+              alpha, data, input, gradient);
+
+          deriv[i] = 0.0;
+          for (int j = 0; j < ncomp; j++) {
+            deriv[i] += gradient[j].deriv[0] * direction[j];
+          }
+
+          // Reset the derivative
+          data[i].deriv[0] = 0.0;
+        }
+
+        // Now, add the contributions
+        data_layout.add_values(elem, deriv, res);
+      }
+    }
+  }
 
   void add_grad_jac_wrt_data_kernel(const IndexLayout<ndata>& data_layout,
                                     const IndexLayout<ncomp>& layout,
@@ -530,12 +610,106 @@ class OmpGroupBackend {
   void add_grad_jac_product_wrt_data_kernel(
       const IndexLayout<ndata>& data_layout, const IndexLayout<ncomp>& layout,
       const Vector<T>& data_vec, const Vector<T>& vec, const Vector<T>& dir,
-      Vector<T>& res) const {}
+      Vector<T>& res) const {
+    using ADtype = A2D::ADScalar<T, 1>;
+    using DataAD =
+        typename __get_collection_data_type<ADtype, Components...>::type;
+    using InputAD =
+        typename __get_collection_input_type<ADtype, Components...>::type;
+
+    if constexpr (ncomp > 0 && ndata > 0) {
+      int end = 0;
+      for (int j = 0; j < num_colors; j++) {
+        int start = end;
+        end = start + elem_per_color[j];
+#ifdef AMIGO_USE_OPENMP
+#pragma omp parallel for
+#endif
+        for (int elem = start; elem < end; elem++) {
+          InputAD input, gradient;
+          layout.get_values(elem, vec, input);
+
+          Data direction;
+          data_layout.get_values(elem, dir, direction);
+
+          DataAD data;
+          data_layout.get_values(elem, data_vec, data);
+
+          // Set the derivative direction
+          for (int i = 0; i < ndata; i++) {
+            data[i].deriv[0] = direction[i];
+          }
+
+          // Compute the derivative
+          ADtype alpha(1.0);
+          compute_gradient<ADtype, DataAD, InputAD, Components...>(
+              alpha, data, input, gradient);
+
+          Input grad;
+          for (int i = 0; i < ncomp; i++) {
+            grad[i] = gradient[i].deriv[0];
+          }
+
+          // Now, add the contributions
+          layout.add_values(elem, grad, res);
+        }
+      }
+    }
+  }
 
   void add_grad_jac_tproduct_wrt_data_kernel(
       const IndexLayout<ndata>& data_layout, const IndexLayout<ncomp>& layout,
       const Vector<T>& data_vec, const Vector<T>& vec, const Vector<T>& dir,
-      Vector<T>& res) const {}
+      Vector<T>& res) const {
+    using ADtype = A2D::ADScalar<T, 1>;
+    using DataAD =
+        typename __get_collection_data_type<ADtype, Components...>::type;
+    using InputAD =
+        typename __get_collection_input_type<ADtype, Components...>::type;
+
+    if constexpr (ncomp > 0 && ndata > 0) {
+      int end = 0;
+      for (int j = 0; j < num_colors; j++) {
+        int start = end;
+        end = start + elem_per_color[j];
+#ifdef AMIGO_USE_OPENMP
+#pragma omp parallel for
+#endif
+        for (int elem = start; elem < end; elem++) {
+          InputAD input, gradient;
+          layout.get_values(elem, vec, input);
+
+          Input direction;
+          layout.get_values(elem, dir, direction);
+
+          DataAD data;
+          data_layout.get_values(elem, data_vec, data);
+
+          // Compute the derivative
+          Data deriv;
+          for (int i = 0; i < ndata; i++) {
+            // Set the derivative direction
+            data[i].deriv[0] = 1.0;
+
+            ADtype alpha(1.0);
+            compute_gradient<ADtype, DataAD, InputAD, Components...>(
+                alpha, data, input, gradient);
+
+            deriv[i] = 0.0;
+            for (int j = 0; j < ncomp; j++) {
+              deriv[i] += gradient[j].deriv[0] * direction[j];
+            }
+
+            // Reset the derivative
+            data[i].deriv[0] = 0.0;
+          }
+
+          // Now, add the contributions
+          data_layout.add_values(elem, deriv, res);
+        }
+      }
+    }
+  }
 
   void add_grad_jac_wrt_data_kernel(const IndexLayout<ndata>& data_layout,
                                     const IndexLayout<ncomp>& layout,
