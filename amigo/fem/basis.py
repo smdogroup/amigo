@@ -118,8 +118,8 @@ class ConstantBasis(Basis):
 
 class LagrangeBasis1D(Basis):
     def __init__(self, names: list[str], space: FunctionSpace, kind="input"):
-        if not space.func_space is Space.H1:
-            raise ValueError("Space must be H1")
+        if not (space.func_space is Space.H1 or space.func_space is Space.L2):
+            raise ValueError("Space must be H1 or L2")
         layout = DofLayout.make_layout(space, CellType.SEGMENT)
         super().__init__(names, layout, kind=kind)
 
@@ -238,8 +238,8 @@ class LagrangeBasis2D(Basis):
 
 class TriangleLagrangeBasis(LagrangeBasis2D):
     def __init__(self, names: list[str], space: FunctionSpace, kind: str = "input"):
-        if not space.func_space is Space.H1:
-            raise ValueError("Space must be H1")
+        if not (space.func_space is Space.H1 or space.func_space is Space.L2):
+            raise ValueError("Space must be H1 or L2")
         layout = DofLayout.make_layout(space, CellType.TRIANGLE)
         exps = self._get_monomial_exponents(space.degree)
 
@@ -256,8 +256,8 @@ class TriangleLagrangeBasis(LagrangeBasis2D):
 
 class QuadLagrangeBasis(LagrangeBasis2D):
     def __init__(self, names: list[str], space: FunctionSpace, kind: str = "input"):
-        if not space.func_space is Space.H1:
-            raise ValueError("Space must be H1")
+        if not (space.func_space is Space.H1 or space.func_space is Space.L2):
+            raise ValueError("Space must be H1 or L2")
         layout = DofLayout.make_layout(space, CellType.QUADRILATERAL)
         exps = self._get_monomial_exponents(space.degree)
         super().__init__(names, layout, exps, kind=kind)
@@ -452,7 +452,7 @@ def make_basis(
         obj = None
         if space.func_space == Space.CONST:
             obj = ConstantBasis(names, space, kind=kind)
-        elif space.func_space == Space.H1:
+        elif space.func_space == Space.H1 or space.func_space == Space.L2:
             if cell_type == CellType.SEGMENT:
                 obj = LagrangeBasis1D(names, space, kind=kind)
             elif cell_type == CellType.TRIANGLE:

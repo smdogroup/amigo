@@ -272,14 +272,16 @@ class Problem:
         return
 
     def _create_field_output_objs(
-        self, output_space: SolutionSpace, output_map: dict = {}, output_objs: dict = {}
+        self,
+        target: list[str] | None,
+        output_space: SolutionSpace,
+        output_map: dict = {},
+        output_objs: dict = {},
     ):
         # Create the output objects
         for out_name in output_map:
-            targets = output_map[out_name]["target"]
-
             # Figure out the cell types that we need
-            ctypes = self.mesh.get_cell_types(targets)
+            ctypes = self.mesh.get_cell_types(target)
 
             # Loop over the element types for generating the output function
             for ctype in ctypes:
@@ -317,20 +319,22 @@ class Problem:
         self,
         model,
         output_space: SolutionSpace,
+        target: list[str] | None = None,
         output_map: dict = {},
         output_objs: dict = {},
     ):
         # Create the output dof
-        output_dof = DegreesOfFreedom(self.mesh, output_space, kind=["output"])
+        output_dof = DegreesOfFreedom(
+            self.mesh, output_space, kind=["output"], domains=target
+        )
         output_dof.add_source(model)
 
         # Figure out which elements need to be created
-        self._create_field_output_objs(output_space, output_map, output_objs)
+        self._create_field_output_objs(target, output_space, output_map, output_objs)
 
         # Add the element component objects
         for output_name in output_map:
-            targets = output_map[output_name]["target"]
-            block_ids = self.mesh.get_block_ids(targets)
+            block_ids = self.mesh.get_block_ids(target)
 
             for block_id in block_ids:
                 ctype = self.mesh.get_cell_type(block_id)
