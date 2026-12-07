@@ -182,3 +182,127 @@ def build_grid(
     grid.point_data[name] = u
 
     return grid
+
+
+def build_cell_grid(
+    problem: Problem,
+    name: str,
+    values,
+    domains: str | list[str] | None = None,
+) -> pv.UnstructuredGrid:
+    """Build a pyvista.UnstructuredGrid for a per-element (cell) field.
+
+    Unlike :func:`build_grid`, which places one point per solution DOF and
+    stores the field as ``point_data``, this draws each element as a linear
+    (degree-1) geometry cell and attaches one value per element as
+    ``cell_data``. Use it to visualize piecewise-constant / L2 fields where
+    every element carries a single value.
+
+    Parameters
+    ----------
+    problem : Problem
+        The Amigo FEM problem that defines the mesh and geometry space.
+    name : str
+        For a plain-array ``values``, the name to give the cell-data array on
+        the grid. For an Amigo vector, also the solution-field name looked up
+        as ``values[f"{comp_name}.{name}"]``; the resulting cell-data array is
+        named ``name``.
+    values : ndarray or amigo ModelVector
+        The per-element field, one value per element in global element order
+        ``[element 0, element 1, ...]`` — the order Amigo uses when elements
+        are added block-by-block over ``mesh.get_block_ids(domains)``.
+
+        * If ``values`` is an ``ndarray``/list/tuple it is used directly.
+        * Otherwise it is treated as an Amigo vector and the field is read
+        with ``values[f"{comp_name}.{name}"]``, where ``comp_name`` is
+        resolved from ``problem`` for the field ``name``.
+    domains : str or list[str], optional
+        The domain name(s) whose blocks are included. ``None`` selects all
+        blocks. Triangles and quads may be mixed across blocks.
+
+    Returns
+    -------
+    grid : pyvista.UnstructuredGrid
+        Grid of linear geometry cells whose ``cell_data[name]`` holds the
+        element values, ordered to match the grid's cell ordering.
+    """
+    # Geometry: degree-1 H1 space + its DOF handler (used for nodal coords).
+    geo_space = problem.geo_space.get_spaces()[0]
+    geo_handler = problem.geo_dof.get_dof_handler()
+
+    # Resolve the per-element values to a flat ndarray in global element order.
+    # A plain ndarray/list/tuple is used as-is; anything else is treated as an
+    # Amigo vector and the field is read out by name, matching build_grid.
+    if isinstance(values, (np.ndarray, list, tuple)):
+        cell_values = np.asarray(values, dtype=float).reshape(-1)
+    else:
+        comp_name = problem.soln_space.get_component_name(name)
+        if comp_name is None:
+            comp_name = problem.geo_space.get_component_name(name)
+        if comp_name is None:
+            raise ValueError(
+                f"Could not resolve field {name!r} in the problem's solution "
+                "or geometry space; pass a plain array of per-element values "
+                "instead, or use a registered field name."
+            )
+        cell_values = np.asarray(values[f"{comp_name}.{name}"], dtype=float).reshape(-1)
+
+    # Physical coordinates of the geometry nodes, in geo-DOF order. These are
+    # the grid points; each linear cell indexes into this array directly.
+    Xgeo = np.asarray(problem.geo_dof.get_coordinates())
+    dim = Xgeo.shape[1]
+    points = np.zeros((Xgeo.shape[0], 3), dtype=float)
+    points[:, :dim] = Xgeo
+
+    block_ids = problem.mesh.get_block_ids(domains)
+    if not block_ids:
+        raise ValueError(f"No blocks found for domain(s) {domains!r}.")
+
+    # Group linear connectivity by PyVista cell type, and collect the element
+    # values in the exact order the cells are stacked so cell_data lines up.
+    conn_by_type: dict["pv.CellType", list[np.ndarray]] = {}
+    values_by_type: dict["pv.CellType", list[np.ndarray]] = {}
+
+    # Running offset into `cell_values`, consuming elements block-by-block in
+    # the same order Amigo numbers them.
+    offset = 0
+    for block_id in block_ids:
+        cell_type = problem.mesh.get_cell_type(block_id)
+
+        # Linear (vertex-only) geometry connectivity: one straight-sided cell
+        # per element, indexing into the geometry nodes.
+        geo_conn = geo_handler.get_dof_conn(geo_space, block_id)
+        nelem, nvert = geo_conn.shape
+
+        # Map the cell type + vertex count to the linear PyVista cell type.
+        pv_type = _pv_cell_type(cell_type, nvert)
+
+        block_values = cell_values[offset : offset + nelem]
+        if block_values.shape[0] != nelem:
+            raise ValueError(
+                f"`values` has {cell_values.shape[0]} entries but the "
+                f"selected domain(s) contain more elements; ran out at block "
+                f"{block_id}, which has {nelem} elements."
+            )
+        offset += nelem
+
+        conn_by_type.setdefault(pv_type, []).append(geo_conn)
+        values_by_type.setdefault(pv_type, []).append(block_values)
+
+    if offset != cell_values.shape[0]:
+        raise ValueError(
+            f"`values` has {cell_values.shape[0]} entries but the selected "
+            f"domain(s) contain {offset} elements; the counts must match."
+        )
+
+    # PyVista orders cells by cell type (in insertion order of the dict), so
+    # the cell_data must follow the same grouping.
+    cells = {pv_type: np.vstack(conns) for pv_type, conns in conn_by_type.items()}
+    grid_values = np.concatenate(
+        [np.concatenate(vals) for vals in values_by_type.values()]
+    )
+
+    grid = pv.UnstructuredGrid(cells, points)
+    grid.cell_data[name] = grid_values
+
+    return grid

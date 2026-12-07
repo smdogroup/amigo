@@ -16,7 +16,7 @@ class Problem:
         soln_space: SolutionSpace,
         geo_space: SolutionSpace,
         data_space: SolutionSpace | None = None,
-        integrand_map=None,
+        integrand_map: dict | None = None,
         integrand_formulation: IntegrandFormulation = IntegrandFormulation.POTENTIAL,
         bc_map=None,
         element_objs=None,
